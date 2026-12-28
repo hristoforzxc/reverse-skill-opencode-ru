@@ -12,17 +12,20 @@ ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "reverse-skill.zip"
 README = ROOT / "README.md"
 UPSTREAM_COMMIT = "b972ad0e90f26d8f044828f004da22a4a585da12"
-SKILLS = ("case-review", "reverse-skill-router")
-CASE_REVIEW = ".opencode/skills/case-review"
-EXAMPLE = f"{CASE_REVIEW}/example"
-# Explicit manifest: never include local work or extra files from a case directory.
+SKILL = ".opencode/skills/reverse-lab"
+EXAMPLE = f"{SKILL}/example"
+# Explicit manifest. Never publish arbitrary files from someone's case directory.
 PACKAGE_FILES = (
     "LICENSE",
     "reverse-skill-update.ru.md",
     "reverse-skill.patch",
-    *(f".opencode/skills/{name}/SKILL.md" for name in SKILLS),
-    f"{CASE_REVIEW}/.gitattributes",
-    f"{CASE_REVIEW}/scripts/review_case.py",
+    f"{SKILL}/SKILL.md",
+    f"{SKILL}/.gitattributes",
+    *(f"{SKILL}/scripts/{name}.py" for name in ("reverse", "images", "layout", "frames", "evidence", "review_case")),
+    *(f"{SKILL}/references/{name}.md" for name in ("layout", "analysis", "review", "routing")),
+    f"{SKILL}/examples/records.json",
+    f"{SKILL}/examples/unseen.bin",
+    *(f"{SKILL}/examples/frames/{letter}.bin" for letter in "abcd"),
     f"{EXAMPLE}/scope.md",
     f"{EXAMPLE}/timeline.md",
     f"{EXAMPLE}/workitems.md",
@@ -89,6 +92,9 @@ def verify_links(name: str, text: str) -> None:
             relative = path.resolve().relative_to(ROOT).as_posix()
         except (ValueError, RuntimeError, OSError) as exc:
             raise VerificationError(f"{name}: link outside the repository: {target}") from exc
+        # The builder can recreate a missing ZIP. The verifier checks its bytes separately.
+        if name == "README.md" and relative == ARCHIVE.name:
+            continue
         if not path.is_file():
             raise VerificationError(f"{name}: link to missing file: {target}")
         if name in PACKAGE_FILES and relative not in PACKAGE_FILES:
@@ -97,7 +103,11 @@ def verify_links(name: str, text: str) -> None:
 
 def verify_sources() -> tuple[str, re.Match]:
     """Check the inputs before publishing a ZIP; return the unique digest location."""
-    for name in (*PACKAGE_FILES, "README.md", "SECURITY.md"):
+    discovered = {p.relative_to(ROOT).as_posix() for p in (ROOT / ".opencode/skills").rglob("SKILL.md")}
+    if discovered != {f"{SKILL}/SKILL.md"}:
+        raise VerificationError("expected exactly one SKILL.md under .opencode/skills")
+    for name in (*PACKAGE_FILES, "README.md", "SECURITY.md", "docs/benchmark.md", "docs/inventory.tsv",
+                 "docs/comparison.tsv"):
         path = ROOT / name
         if not path.is_file() or path.resolve() != path:
             raise VerificationError(f"missing or linked source file: {name}")

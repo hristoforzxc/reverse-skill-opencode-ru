@@ -1,0 +1,11 @@
+{
+  "magic_hex": "4d 54 52 01",
+  "samples": [
+    {"id": "a", "hex": "4d545201 4001 ff88 11", "values": {"width": 320, "shift": -120}},
+    {"id": "b", "hex": "4d545201 0005 0136 22", "values": {"width": 1280, "shift": 310}},
+    {"id": "c", "hex": "4d545201 00a0 fda8 33", "values": {"width": 40960, "shift": -600}}
+  ],
+  "holdout": [
+    {"id": "d", "hex": "4d545201 8007 ffe7 44", "values": {"width": 1920, "shift": -25}}
+  ]
+}

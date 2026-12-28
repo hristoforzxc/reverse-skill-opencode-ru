@@ -5,3 +5,7 @@
 LICENSE text eol=lf
 *.patch -text
 *.zip binary
+*.json text eol=lf
+*.tsv text eol=lf
+*.svg text eol=lf
+*.bin binary

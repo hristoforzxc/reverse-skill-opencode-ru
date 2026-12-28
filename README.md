@@ -1,110 +1,87 @@
-# reverse-skill для OpenCode
+# Reverse Lab для OpenCode
 
-<p align="center">
-  <img src="docs/package-architecture.svg" alt="Структура пакета" width="720"/>
-</p>
+**Один русскоязычный навык для разбора локальных файлов.** Дайте ему несколько экспортов разной длины, чтобы найти возможный счётчик. Если для каждого экспорта известны значения полей, навык подберёт типы и смещения, проверит их на отдельной записи и сохранит схему для чтения следующих файлов.
 
-Русскоязычные адаптеры reverse-skill для OpenCode с офлайн-проверкой Evidence-графа и версионированным патчем против `zhaoxuya520/reverse-skill@b972ad0`.
+[Скачать reverse-skill.zip](reverse-skill.zip?raw=1) · [Установить или обновить](reverse-skill-update.ru.md) · [Результаты и методика](docs/benchmark.md) · [Список изученных файлов](docs/inventory.tsv)
 
-**[Скачать reverse-skill.zip](https://raw.githubusercontent.com/hristoforzxc/reverse-skill-opencode-ru/main/reverse-skill.zip)** · [Инструкция по установке](reverse-skill-update.ru.md) · [Учебный кейс](.opencode/skills/case-review/example/scope.md) · [Сообщить об ошибке](SECURITY.md)
+![Как Reverse Lab выбирает метод по входным данным](docs/package-architecture.svg)
 
-## Что внутри
+## Первый разбор за две команды
 
-<p align="center">
-  <img src="docs/evidence-graph.svg" alt="Evidence → Finding → Path traceability graph" width="720"/>
-</p>
+Распакуйте ZIP в свободную папку. Откройте её в OpenCode или скопируйте каталог `.opencode/skills/reverse-lab` целиком в свой проект по тому же пути. Скриптам нужен Python 3.9+ со стандартной библиотекой. Они работают локально, без сети и запуска исследуемых файлов.
 
-Два навыка и инструменты для офлайн-верификации отчётов:
+Запрос для OpenCode
 
-- **`reverse-skill-router`** — выбирает один модуль reverse-skill по цели запроса. Ответ: модуль + решающий признак. Не запускает анализаторы, не создаёт каталоги.
-- **`case-review`** — проверяет Evidence → Finding → Path граф без изменения файлов кейса: исправления записей, циклы supersession, устаревшие ссылки в `validated` выводах, SHA-256 артефактов.
-- **`review_case.py`** — CLI-валидатор (`--strict`, `--verify-hashes`, `--format json|markdown`).
-- **`build_package.py` / `verify_package.py`** — сборка ZIP без сжатия (ZIP_STORED), верификация ссылок и SKILL.md фронтматтера, rebuilable reproducibility.
-- **Патч `reverse-skill.patch`** — русские запросы в `reverse-skill-router` + проверка `finding.superseded_evidence` в `case-review`. Закреплён за ревизией `b972ad0e90f26d8f044828f004da22a4a585da12`.
+> Используй reverse-lab. Восстанови поля по examples/records.json из каталога навыка. Сохрани схему, прочитай examples/unseen.bin и покажи, на каких байтах основан ответ. Если вариантов несколько, предложи, какой образец их различит.
 
-## Быстрый старт
+Тот же опыт в PowerShell из корня проекта
 
-### 1. Установка навыков
+```powershell
+$lab = '.opencode/skills/reverse-lab'
+python -I -B -X utf8 "$lab/scripts/reverse.py" infer "$lab/examples/records.json" --schema-out fields.json
+if ($LASTEXITCODE -eq 0) { python -I -B -X utf8 "$lab/scripts/reverse.py" decode fields.json "$lab/examples/unseen.bin" }
+```
 
-Распакуйте `reverse-skill.zip` в отдельную папку. Скопируйте из неё `.opencode/skills/case-review/` и `.opencode/skills/reverse-skill-router/` в `.opencode/skills/` своего проекта. Откройте корень проекта в OpenCode.
+В [манифесте](.opencode/skills/reverse-lab/examples/records.json) три записи для подбора и одна для контроля. [Пятый файл](.opencode/skills/reverse-lab/examples/unseen.bin) открывается уже с готовой схемой. В нём два поля с разным порядком байтов.
 
-Для работы с текстом этого достаточно. Проверка файлов требует Python 3.9+ без дополнительных пакетов.
+| Поле | Смещение с нуля | Тип | Байты пятого файла | Значение |
+|---|---:|---|---|---:|
+| `width` | 4 | `u16le` | `00 0a` | 2560 |
+| `shift` | 6 | `i16be` | `00 d7` | 215 |
 
-### 2. Попробуйте в чате
+Значение `40960` в третьем примере исключает 16-битный тип со знаком для `width`. Отрицательные метки требуют знака у `shift`. Если в копии манифеста заменить контрольную ширину 1920 на 1921, `infer` покажет расхождение `81 07` и `80 07`. Новую схему он не запишет. Существующий `fields.json` никогда не перезаписывается.
 
-> @reverse-skill-router Какой модуль выбрать, чтобы оформить отчёт из готовых заметок IDA об APK? Сам файл не открывай.
+## Когда разметки нет
 
-**`docs-generator`**: нужно оформить уже собранные факты. Упоминания IDA и APK описывают источник заметок.
+```powershell
+$lab = '.opencode/skills/reverse-lab'
+$f = "$lab/examples/frames"
+python -I -B -X utf8 "$lab/scripts/reverse.py" frames "$f/a.bin" "$f/b.bin" "$f/c.bin" --holdout "$f/d.bin"
+```
 
-> @case-review F-003 ссылается только на E-001. В E-002 указано `supersedes: E-001`. Достаточно ли этого для статуса `validated`?
+В трёх файлах нашлась одна зависимость. Число `u16le` на позиции 2 задаёт размер по формуле `12 + 4 × число`. В четвёртом файле число равно 301. Прогноз и фактическая длина совпали — **1216 байт**. Где кончается заголовок и что означает каждый из четырёх байтов элемента, этот опыт не устанавливает.
 
-**Нет.** E-002 заменила единственный источник F-003. Нужен текст E-002: исправление могло изменить смысл наблюдения.
+## Что умеет один навык
 
-## Что показывает учебный кейс
+| Команда после `reverse.py` | Результат |
+|---|---|
+| `inspect FILE` | Хеш файла, разобранные заголовки и границы секций PE, ELF, одного среза Mach-O, Wasm или записей ZIP. |
+| `diff A B` | Интервалы, содержащие все различия. Для одного поддерживаемого формата также сравниваются заголовки, имена, смещения, свойства и хеши областей. |
+| `frames A B C --holdout D` | Поиск целочисленной зависимости между полем и размером файла без разметки. |
+| `infer SET.json --schema-out NEW.json` | Подбор числовых полей, проверка на отложенных записях и экспорт однозначной схемы без пересечений. |
+| `decode SCHEMA.json FILE` | Значения, исходные байты, типы и позиции полей в следующем файле. |
+| `review DIR --strict` | История исправлений, ссылки, SHA-256, проверяемые цитаты, происхождение наблюдений и расхождения между ними. |
 
-<p align="center">
-  <img src="docs/supersession-chain.svg" alt="Цепочка исправлений Evidence" width="720"/>
-</p>
+По умолчанию команды печатают Markdown. Ключ `--format json` даёт машинный результат. При коде 1 смотрите статус и контрпримеры. Код 2 означает ошибку входных данных или аргументов. В режиме `review` без `--strict` предупреждение даёт код 0.
 
-В [журнале запуска](.opencode/skills/case-review/example/evidence/startup.txt) есть строка `version=1.4.2`. В [отчёте](.opencode/skills/case-review/example/report/version.md) сказано больше: запущен **официальный** выпуск. В E-001 записан SHA-256 журнала. Он позволяет проверить, изменился ли журнал, но установить происхождение программы по нему нельзя.
+Навык также объясняет присланные листинги IDA, Ghidra и Binary Ninja, сопоставляет готовые таблицы и выбирает модуль исходного проекта по цели запроса. Это работа модели с предоставленным текстом. Скрипты не декомпилируют исполняемые файлы. Подробнее см. [разбор сборок](.opencode/skills/reverse-lab/references/analysis.md), [методику подбора полей](.opencode/skills/reverse-lab/references/layout.md) и [формат отчёта](.opencode/skills/reverse-lab/references/review.md).
 
-## Состав пакета
+## Что изменилось относительно 6f1baf7
 
-В ZIP входят оба навыка, скрипт проверки, учебный кейс, инструкция, патч и лицензия MIT. Скрипт взят из [reverse-skill на ревизии b972ad0](https://github.com/zhaoxuya520/reverse-skill/tree/b972ad0e90f26d8f044828f004da22a4a585da12) после применения патча. CI сверяет эти файлы побайтно.
+Раньше в пакете были два входа, `reverse-skill-router` и `case-review`. Теперь один [SKILL.md](.opencode/skills/reverse-lab/SKILL.md) связывает анализ данных с проверкой вывода. Прежний `review_case.py` сохранён побайтно для воспроизведения старых результатов.
 
-Отдельный клон нужен только для работы с другими модулями или самим патчем. Патч добавляет русские запросы для выбора модуля и проверку исправлений, циклов и устаревших ссылок в отчётах.
+| Общий набор из 19 тестовых отчётов | Прежний валидатор | `reverse-lab review` |
+|---|---:|---:|
+| Отклонены отчёты с ошибками | 4 из 14 | **14 из 14** |
+| Приняты корректные отчёты | 5 из 5 | **5 из 5** |
+| Решение совпало с ожидаемым | 9 из 19 | **19 из 19** |
 
-SHA-256 текущего `reverse-skill.zip`: `f4a438f6bccd11dfadd5dad4e9289578eae7ceaddfb26019c5dfd4527f735344`.
+Это целевые синтетические проверки правил отчётности. Они не измеряют качество модели на произвольных задачах реверса. В [методике](docs/benchmark.md) приведены все исходы, отдельные опыты с GZIP и бинарным STL, границы проверки и команды воспроизведения.
 
-## Проверка и сборка из Git
-
-Из корня клона `reverse-skill-opencode-ru` выполните команды ниже. Скрипты сборки и тесты есть только в Git.
+## Проверка и сборка из исходников
 
 ```sh
 python -B scripts/verify_package.py
 python -B -m unittest discover -s tests -v
+python -B tests/test_evidence.py --compare
+python -B scripts/build_package.py
+python -B scripts/verify_package.py
 ```
 
-После правок выполните `python -B scripts/build_package.py`, затем повторите проверку и тесты. Сборщик сверяет локальные ссылки и заголовки навыков, обновляет ZIP и SHA-256 в README. Файлы хранятся без сжатия, поэтому результат не зависит от версии zlib.
+Сборщик берёт явный список файлов, фиксирует их порядок и метаданные, хранит содержимое без сжатия и обновляет сумму ниже. Проверка сверяет архив с источниками, локальные ссылки и единственную точку входа. Скрипты сборки, тесты и таблицы исследования входят в комплект исходников.
 
-Для проверки патча укажите [корень чистого клона](reverse-skill-update.ru.md#проверка-патча) до применения патча:
+SHA-256 текущего `reverse-skill.zip`: `acff9b0931e8abac28f8358fff116e45bebf96beba642474f5f89cbe23254b07`.
 
-```sh
-python -B scripts/verify_package.py --source reverse-skill
-```
+Отдельный [патч исходного reverse-skill](reverse-skill.patch) относится к [zhaoxuya520/reverse-skill](https://github.com/zhaoxuya520/reverse-skill/tree/b972ad0e90f26d8f044828f004da22a4a585da12). Он уже учтён в комплектном валидаторе. Для проверки используйте `python -B scripts/verify_package.py --source ../reverse-skill-upstream` с чистой копией этой ревизии. Путь к ней можно передать интеграционному тесту через `REVERSE_SKILL_UPSTREAM`. Без доступной копии этот тест пропускается.
 
-Для интеграционного теста укажите тот же каталог в `REVERSE_SKILL_UPSTREAM`. Без него тест ищет `reverse-skill` или `reverse-skill-upstream` рядом с клоном адаптеров и пропускается, если нужной ревизии нет.
-
-## Что проверяет case-review
-
-| Проверка | Код ошибки | Что значит |
-|---|---|---|
-| Ссылка на устаревшее Evidence | `finding.superseded_evidence` | Все источники `validated` вывода заменены |
-| Цикл исправлений | `evidence.supersession_cycle` | E-A → E-B → E-A |
-| Недоступный артефакт | `artifact.missing` | `artifact_path` не найден |
-| Хеш не совпал | `artifact.hash_mismatch` | `content_hash` ≠ SHA-256 файла |
-| Ссылка вне пакета | `link outside the repository` | Markdown-ссылка ведёт за пределы репо |
-
-## Troubleshooting
-
-| Симптом | Причина | Исправление |
-|---|---|---|
-| `finding.superseded_evidence` | Все источники вывода заменены | Сверить вывод с текстом исправлений |
-| `artifact.hash_mismatch` | LF/CRLF, пробел, BOM | Сохранить исходный файл, записать его хеш |
-| `WARN`, код 0 (без `--strict`) | Только предупреждения | Добавить `--strict` для CI |
-| `patch does not apply` | HEAD ≠ b972ad0e | `git rev-parse HEAD` → сверьте ревизию |
-| Другая версия навыка | Неверный путь `.opencode/skills/` | Проверьт�� `name:` в `SKILL.md` |
-
-## CI
-
-Секреты не нужны. Pipeline запускается на `ubuntu-24.04` (Python 3.9) и `windows-latest` (Python 3.14):
-
-1. `python -B scripts/verify_package.py` — файлы, ссылки, ZIP, SHA-256.
-2. `python -B -m unittest discover -s tests -v` — регрессия + интеграция с upstream.
-3. `python -B scripts/build_package.py && git diff --exit-code` — reproducible build: пересборка даёт те же байты.
-
-## Лицензия
-
-MIT — см. [LICENSE](LICENSE). Автор патча: [hristoforzxc](https://github.com/hristoforzxc). Исходный reverse-skill: [zhaoxuya520/reverse-skill](https://github.com/zhaoxuya520/reverse-skill).
-
-[Как OpenCode выбирает навыки](https://opencode.ai/docs/skills/) · [Сообщить об ошибке](https://github.com/hristoforzxc/reverse-skill-opencode-ru/issues) · [Что приложить к сообщению](SECURITY.md)
+[Лицензия MIT](LICENSE) · [Исходная адаптация hristoforzxc](https://github.com/hristoforzxc/reverse-skill-opencode-ru) · [Сообщить об ошибке](SECURITY.md)

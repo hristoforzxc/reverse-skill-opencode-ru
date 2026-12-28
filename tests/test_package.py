@@ -22,7 +22,7 @@ from typing import Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_UPSTREAM = "b972ad0e90f26d8f044828f004da22a4a585da12"
-SKILL = Path(".opencode/skills/case-review/SKILL.md")
+SKILL = Path(".opencode/skills/reverse-lab/SKILL.md")
 CASE = SKILL.parent / "example"
 VALIDATOR = SKILL.parent / "scripts/review_case.py"
 
@@ -79,6 +79,38 @@ class PackageVerifierTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, self.output(result))
         self.assertIn("PASS:", result.stdout)
+
+    def test_release_has_one_discoverable_skill(self) -> None:
+        package = self.copy_package()
+        other = package / ".opencode/skills/extra/SKILL.md"
+        other.parent.mkdir()
+        other.write_bytes((package / SKILL).read_bytes())
+        result = self.run_verifier(package)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exactly one SKILL.md", result.stderr)
+
+    def test_release_cli_modes_in_fresh_directory(self) -> None:
+        project = self.extract_release()
+        executable = SKILL.parent / "scripts/reverse.py"
+        files = SKILL.parent / "examples/frames"
+        a, b, c, d = (files / (key + ".bin") for key in "abcd")
+        cases = [
+            ("parsed", 0, ("inspect", ROOT / "reverse-skill.zip")),
+            ("bytewise", 0, ("diff", a, b)),
+            ("verified", 0, ("frames", a, b, c, "--holdout", d)),
+            ("candidate", 1, ("frames", a, b, c)),
+            ("unknown", 1, ("inspect", d)),
+            ("PASS", 0, ("review", CASE, "--strict")),
+            ("error", 2, ("inspect", "missing-file.bin")),
+        ]
+        for status, code, command in cases:
+            with self.subTest(command=command):
+                run = subprocess.run([sys.executable, "-I", "-B", executable, *command, "--format", "json"],
+                                     cwd=project, encoding="utf-8", capture_output=True, check=False, timeout=15)
+                self.assertEqual(run.returncode, code, self.output(run))
+                self.assertEqual(json.loads(run.stdout)["status"], status)
+                self.assertNotIn("Traceback", run.stderr)
+        self.assertFalse(list(project.rglob("__pycache__")))
 
     def test_tampered_readme_archive_hash_fails(self) -> None:
         package = self.copy_package()
@@ -246,7 +278,7 @@ class PackageVerifierTests(unittest.TestCase):
 
     def test_invalid_skill_metadata_fails(self) -> None:
         package = self.copy_package()
-        skill = package / ".opencode" / "skills" / "case-review" / "SKILL.md"
+        skill = package / ".opencode" / "skills" / "reverse-lab" / "SKILL.md"
         text = skill.read_text(encoding="utf-8")
         tampered = text.replace("license: MIT", "license: Apache-2.0", 1)
         self.assertNotEqual(tampered, text, "the fixture must change skill metadata")

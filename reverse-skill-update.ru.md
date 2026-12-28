@@ -1,93 +1,108 @@
-# Установка reverse-skill в OpenCode
+# Как установить Reverse Lab
 
-<p align="center">
-  <img src="../docs/package-architecture.svg" alt="Структура пакета" width="720"/>
-</p>
+В ZIP один навык с именем `reverse-lab`. Вся его рабочая часть находится в `.opencode/skills/reverse-lab/`. Скрипты используют стандартную библиотеку Python 3.9 или новее. Для объяснения вставленного листинга Python не требуется.
 
-Русскоязычные адаптеры reverse-skill: `reverse-skill-router` (выбор модуля) и `case-review` (проверка Evidence → Finding → Path графа). Оба работают офлайн, без анализаторов и создания каталогов.
+## Первая установка
 
-## Установка в проект
+1. Распакуйте `reverse-skill.zip` в отдельную папку. В ней должны лежать этот файл и скрытый каталог `.opencode`.
+2. Откройте распакованную папку в OpenCode. Чтобы использовать навык в существующем проекте, перенесите **только** каталог `reverse-lab` со всем содержимым в `.opencode/skills/` проекта. Сохраните [лицензию MIT](LICENSE) при распространении.
+3. Откройте новую сессию в корне проекта. Попросите модель использовать `reverse-lab` и укажите конкретные файлы. Для проверки загрузки можно попросить назвать путь к загруженному `SKILL.md`.
 
-Распакуйте архив в отдельную папку. Для первого запуска можно открыть её в OpenCode. Чтобы установить навыки в существующий проект, перенесите обе папки из `.opencode/skills/` в такой же каталог проекта. Копируйте их целиком, включая скрытые файлы. Должна получиться такая структура:
+Для установки из терминала Windows выполните в папке с ZIP команду `Expand-Archive -LiteralPath .\reverse-skill.zip -DestinationPath .\reverse-lab-demo`. Перейдите в неё командой `Set-Location .\reverse-lab-demo`. Для повторного запуска выберите свободную папку. В Linux и macOS распакуйте архив командой `unzip reverse-skill.zip -d reverse-lab-demo`, затем выполните `cd reverse-lab-demo`. Если команда `python` отсутствует, используйте `python3`.
 
 ```text
-.opencode/skills/
-├── case-review/
-│   ├── .gitattributes
-│   ├── SKILL.md
-│   ├── example/
-│   └── scripts/review_case.py
-└── reverse-skill-router/
-    └── SKILL.md
+.opencode/skills/reverse-lab/
+├── SKILL.md
+├── .gitattributes
+├── scripts/       # reverse.py и соседние модули
+├── references/    # инструкции для разных задач
+├── examples/      # числовые поля и файлы переменной длины
+└── example/       # отчёт и журнал версии
 ```
 
-## Проверка установки
+## Переход с двух прежних навыков
+
+Если в проекте уже стоят `reverse-skill-router` и `case-review` из этой поставки, сначала сохраните свои правки и кейсы. Чтобы в списке остался один вход, перенесите эти две старые папки за пределы каталогов навыков. Остальные установленные навыки не затрагивайте. В запросах используйте `reverse-lab`. Для прежних автоматизаций путь к совместимому скрипту теперь `.opencode/skills/reverse-lab/scripts/review_case.py`.
+
+Если OpenCode видит другую копию, проверьте корень открытого проекта, совпадение имени каталога с `name` в [SKILL.md](.opencode/skills/reverse-lab/SKILL.md) и разрешения на загрузку навыков. [Документация OpenCode](https://opencode.ai/docs/skills/) описывает пути поиска и настройки. CLI работает независимо от запуска OpenCode.
+
+## Проверка на комплектных примерах
+
+### Восстановление полей и чтение пятой записи
+
+Для первого запуска в PowerShell выберите свободное имя схемы. Оба пути к данным ниже отсчитываются от корня проекта.
 
 ```powershell
-# Офлайн-проверка кейса (требует Python 3.9+)
-python -I -B -X utf8 .opencode/skills/case-review/scripts/review_case.py ".opencode/skills/case-review/example" --strict --verify-hashes --format json
+$lab = '.opencode/skills/reverse-lab'
+$cli = "$lab/scripts/reverse.py"
+python -I -B -X utf8 $cli infer "$lab/examples/records.json" --schema-out fields.json
+if ($LASTEXITCODE -eq 0) { python -I -B -X utf8 $cli decode fields.json "$lab/examples/unseen.bin" }
 ```
 
-Ожидайте `PASS`, код 0. В [наблюдении E-001](.opencode/skills/case-review/example/evidence/E-001.md) записана сумма журнала. Она не подтверждает происхождение сборки, поэтому [F-001](.opencode/skills/case-review/example/report/version.md) остаётся `candidate`.
-
-## Примеры запросов
-
-**Выбор модуля:**
-
-> @reverse-skill-router Нужна только схема вызовов по готовым заметкам из Ghidra. Какой модуль выбрать?
-
-Ожидается `diagram-generator`: нужен рисунок, факты уже собраны.
-
-**Проверка выводов:**
-
-> @case-review Есть журнал запуска и скриншот того же журнала. Это два независимых источника?
-
-Оба материала показывают одно наблюдение. Для такого разбора не нужны скрипты и отдельный клон.
-
-> @case-review Проверь каталог `.opencode/skills/case-review/example` в строгом режиме, сверь хеши и объясни, достаточно ли оснований для F-001.
-
-Скрипт проверит Evidence → Finding → Path граф, хеши артефактов и выдаст вердикт.
-
-## Если OpenCode подхватил другую версию
-
-Проверьте расположение `SKILL.md` и имя его папки. В OpenCode 2 идентификатор задаёт путь. Проектные навыки имеют приоритет над глобальными, но явная настройка `skills` может переопределить их. Подробнее в [документации OpenCode](https://opencode.ai/docs/skills/).
-
-## Проверка каталога без сети
-
-Нужен Python 3.9+ со стандартной библиотекой. В Linux и macOS команда может называться `python3`. Из каталога с `.opencode/` выполните:
+В Linux и macOS тот же опыт можно выполнить так.
 
 ```sh
-python -I -B -X utf8 .opencode/skills/case-review/scripts/review_case.py "<путь/к/case>" --strict --verify-hashes --format json
+lab=.opencode/skills/reverse-lab
+cli="$lab/scripts/reverse.py"
+python3 -I -B -X utf8 "$cli" infer "$lab/examples/records.json" --schema-out fields.json &&
+python3 -I -B -X utf8 "$cli" decode fields.json "$lab/examples/unseen.bin"
 ```
 
-Для своего отчёта замените `<путь/к/case>` на каталог, в котором лежат `scope.md`, `workitems.md`, `timeline.md`, `evidence/` и `report/`.
+Ожидайте `ready`, затем `width = 2560` и `shift = 215`. Повторный экспорт по существующему пути возвращает код 2. Для проверки без записи на диск опустите `--schema-out fields.json` и добавьте `--format json`. Поля будут в `schema`. Входные примеры и схема должны быть в формате [описания выборки](.opencode/skills/reverse-lab/references/layout.md).
 
-Без `--format json` скрипт выводит Markdown. Без `--verify-hashes` он проверяет структуру и формат контрольных сумм, но не сверяет байты файлов. При `content_hash: n/a` он пропустит файл даже с флагом.
+### Поиск счётчика без меток
 
-### Если результат другой
+```powershell
+$lab = '.opencode/skills/reverse-lab'
+$f = "$lab/examples/frames"
+python -I -B -X utf8 "$lab/scripts/reverse.py" frames "$f/a.bin" "$f/b.bin" "$f/c.bin" --holdout "$f/d.bin"
+```
 
-| Что произошло | Что проверить |
+На контроле получится `verified` и `12 + 4 × 301 = 1216` байт. Если убрать контроль, статус изменится на `candidate`. При `narrowed` измерение уже помогло выбрать один из вариантов. Для повторной проверки нужен новый файл.
+
+### Сравнение и отчёт
+
+```powershell
+$lab = '.opencode/skills/reverse-lab'
+$cli = "$lab/scripts/reverse.py"
+python -I -B -X utf8 $cli diff "$lab/examples/frames/a.bin" "$lab/examples/frames/b.bin"
+python -I -B -X utf8 $cli review "$lab/example" --strict --format json
+```
+
+У двух файлов с неизвестной структурой будет `bytewise`. Информация о совпадающих байтах доступна в `byte_window`. Для просмотра секций известного формата используйте `inspect` с путём к файлу, например `python -I -B -X utf8 $cli inspect ../reverse-skill.zip`, если сохранили архив рядом с папкой проекта. [Поддерживаемые структуры и пределы разбора](.opencode/skills/reverse-lab/references/analysis.md).
+
+У отчёта ожидайте `PASS`, код 0 и один проверенный источник из одного. В [журнале](.opencode/skills/reverse-lab/example/evidence/startup.txt) есть строка версии. [F-001](.opencode/skills/reverse-lab/example/report/version.md) утверждает, что запущен официальный выпуск. Для такого вывода нужен независимый источник о происхождении файла, поэтому статус остаётся `candidate`.
+
+![Что подтверждает строка журнала](docs/evidence-graph.svg)
+
+## Как читать предупреждения
+
+| Сигнал | Действие |
 |---|---|
-| `WARN`, код 0 | Посмотрите `issues`. Без `--strict` предупреждения не меняют код выхода. С `--strict` они дают `FAIL` и код 1. |
-| `artifact.hash_mismatch` | Сравните исходный файл с копией. Даже замена LF на CRLF меняет SHA-256. Сохраните исходную запись с эталонной суммой. |
-| `finding.superseded_evidence` | Все ссылки подтверждённого вывода ведут к устаревшим записям. Сверьте вывод с содержимым исправлений. |
+| `unknown` или `incomplete` | Проверьте полноту файла и [границы поддержки](.opencode/skills/reverse-lab/references/analysis.md). |
+| `ambiguous` | Сравните кандидатов и получите пример, где прогнозы расходятся. В `infer` загляните в `next`. |
+| `contradicted` | Сверьте ID, ожидаемые и прочитанные байты или размеры. При ошибке подбора старую схему использовать нельзя. |
+| `artifact.hash_mismatch` | Сохраните оригинал, сравните файлы, проверьте перевод строк. Не заменяйте эталон автоматически. |
+| `finding.independence` | Найдите независимый источник. Копия лога не является вторым измерением. |
+| `finding.superseded_evidence` | Проследите исправления до действующих записей. Повторно сверьте смысл вывода. |
+| `WARN` | Проверьте `issues` и `coverage`. При `--strict` предупреждения дают `FAIL` с кодом 1. |
+
+![Что делать с заменённым наблюдением](docs/supersession-chain.svg)
+
+[Правила проверки отчёта](.opencode/skills/reverse-lab/references/review.md) описывают дополнительные поля `build`, `claim`, `value` и `origin`. Для сравнения с прежним поведением запустите `review_case.py` с аргументами `DIR --strict --verify-hashes --format json`.
 
 ## Проверка патча
 
-Этот шаг нужен только для сверки с исходным [reverse-skill](https://github.com/zhaoxuya520/reverse-skill). Скрипт в архиве уже содержит исправления.
+Установка навыка уже завершена. Этот раздел нужен только для сверки происхождения [прежнего валидатора](.opencode/skills/reverse-lab/scripts/review_case.py). Вложенный [reverse-skill.patch](reverse-skill.patch) относится к [zhaoxuya520/reverse-skill](https://github.com/zhaoxuya520/reverse-skill), ревизия `b972ad0e90f26d8f044828f004da22a4a585da12`. Он не устанавливает Reverse Lab.
+
+Из папки с патчем можно проверить его применимость в отдельной чистой копии. Для клонирования понадобится сеть.
 
 ```sh
-git clone --filter=blob:none --no-checkout https://github.com/zhaoxuya520/reverse-skill.git reverse-skill
-git -C reverse-skill sparse-checkout set --cone skills/case-review skills/config skills/ops skills/tests
-git -C reverse-skill checkout --detach b972ad0e90f26d8f044828f004da22a4a585da12
-git -C reverse-skill status --short
-git -C reverse-skill apply --check ../reverse-skill.patch
+git clone --filter=blob:none --no-checkout https://github.com/zhaoxuya520/reverse-skill.git reverse-skill-upstream
+git -C reverse-skill-upstream sparse-checkout set --cone skills/case-review skills/config skills/ops skills/tests
+git -C reverse-skill-upstream checkout --detach b972ad0e90f26d8f044828f004da22a4a585da12
+git -C reverse-skill-upstream status --short
+git -C reverse-skill-upstream apply --check ../reverse-skill.patch
 ```
 
-Если `status --short` ничего не вывел и `apply --check` вернул код 0, патч можно применить один раз:
-
-```sh
-git -C reverse-skill apply ../reverse-skill.patch
-```
-
-При `patch does not apply` сверьте `git -C reverse-skill rev-parse HEAD` с ревизией выше. Команда `git -C reverse-skill apply --reverse --check ../reverse-skill.patch` проверит без записи, можно ли снять уже наложенный патч.
+Пустой вывод `status --short` и код 0 у `apply --check` подтверждают чистую копию и применимость патча. Для работы с комплектным навыком менять этот клон не требуется.
