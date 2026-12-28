@@ -70,4 +70,4 @@ jobs:
       - name: Compare the bundled validator with the patched source
         run: |
           git -C upstream apply ../reverse-skill.patch
-          cmp upstream/skills/case-review/scripts/review_case.py .opencode/skills/case-review/scripts/review_case.py
+          cmp upstream/skills/case-review/scripts/review_case.py .opencode/skills/reverse-lab/scripts/review_case.py
